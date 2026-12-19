@@ -1,6 +1,8 @@
 # AGENTS.md — vaft (Twitch ad-blocking scripts)
 
-Context for future edits. Verified against HEAD `f50b64a` (branch `vaft`, repo root `C:/git/scripts`).
+Context for future edits. Verified against HEAD `c52a470` (repo root `C:/git/userscripts`; history imported from the old repo `C:/git/scripts`, branch `vaft`).
+
+**Browser target: Firefox only.** Since Google's release of Manifest V3 — which all but killed plugin capabilities in Chrome, Chromium, and Edge — all testing and use of this script should be focused on Firefox.
 
 ## What this is
 
@@ -68,7 +70,7 @@ Why: a ~15 s midroll freeze. Root cause was the serial per-playerType token+ushe
 
 ## Environment & workflow
 
-- cwd `C:/git/scripts/vaft`; repo root `C:/git/scripts` (`git show HEAD:./vaft.user.js` works from cwd). Windows; `$TMPDIR` unset → use local temp files (`.tmp.js`) and delete them after. Prefer `curl`; `node` is available.
+- cwd `C:/git/userscripts/vaft`; repo root `C:/git/userscripts` (`git show HEAD:./vaft.user.js` works from cwd). Windows; `$TMPDIR` unset → use local temp files (`.tmp.js`) and delete them after. Prefer `curl`; `node` is available.
 - Never compose `edit` find-texts from memory — re-read first; line anchors go stale after any edit. Split large edits across calls.
 - Commits go through the eval `commit` namespace (`d = await commit.draft(); await d.only(<globs>); await d.commit(subject, body)`), never raw `git add`/`git commit`. Unrecorded lines (user's own edits) are never preselected — check `show(path)` and `take` deliberately before excluding them.
 - Fork history: E1–E8 fixes (`@version` 37.1.0), F1–F3 stall fix (37.2.0). Behavior changes bump `@version` + add a README changelog bullet.

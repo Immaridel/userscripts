@@ -17,7 +17,7 @@ Two variants live in this directory (nearly identical, ~1100 lines each):
 | `vaft.user.js` | A userscript manager (Violentmonkey, Tampermonkey) |
 | `vaft-ublock-origin.js` | uBlock Origin "My filters" / user resources |
 
-Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.0` locally (upstream `37.0.0`; internal solution version 24).
+Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.1` locally (upstream `37.0.0`; internal solution version 25).
 
 ## Installation
 
@@ -40,7 +40,7 @@ The userscript's `@updateURL`/`@downloadURL` point at the upstream GitHub raw fi
    ```
 2. uBO Dashboard → **Settings** → enable **I am an advanced user**, click the cog (advanced settings), set `userResourcesLocation` from `unset` to the script URL. To use a local copy:
    ```
-   userResourcesLocation file:///C:/git/scripts/vaft/vaft-ublock-origin.js
+   userResourcesLocation file:///C:/git/userscripts/vaft/vaft-ublock-origin.js
    ```
    (any URL works — raw GitHub, a self-hosted https URL, or a local file path; space-separate multiple entries).
 3. Restart the browser or toggle the uBO extension off/on so it loads the resource.
@@ -55,7 +55,7 @@ Start a stream during an ad break: the top-left banner should read `Blocking ads
 ### Known limitations (upstream `issues.md`)
 
 - Streams sometimes appear **offline when ads occur** ([#477](https://github.com/pixeltris/TwitchAdSolutions/issues/477), cause unknown upstream).
-- Long-standing **freezing / buffering / repeating segments / audio desync** around ads (multiple m3u8s confusing the player); the script's auto pause/play "buffering fix" mitigates it. Tunables: `PlayerBuffering*` options in `declareOptions` (vaft.user.js:23).
+- Long-standing **freezing / buffering / repeating segments / audio desync** around ads (multiple m3u8s confusing the player); the script's auto pause/play "buffering fix" mitigates it. Tunables: `PlayerBuffering*` options in `declareOptions` (vaft.user.js:50).
 - Long **black screen** when the player reloads entering/leaving ads on slow systems.
 - **No `m.twitch.tv` (mobile web) support** and no plans upstream.
 - HEVC (2K/4K) streams: player reloads on HEVC→non-HEVC switch; `SkipPlayerReloadOnHevc` trades this for error #4000/#3000 on some systems.
@@ -69,13 +69,14 @@ Start a stream during an ad break: the top-left banner should read `Blocking ads
 1. **All backups come back ad-laden** — every candidate playlist still contains `stitched` ad segments, so stripping removes everything.
 2. **All backup fetches fail** (403/404/network) — previously swallowed by empty `catch (err) {}` blocks: no console output at all, then the original (ad) playlist gets stripped → black screen.
 
-**What this fork changed** (`@version` 37.2.0):
+**What this fork changed** (`@version` 37.2.1):
 
 - `vaft:` `console.warn` diagnostics on every backup-failure path (GQL `errors` response, non-200 token, non-200 usher, both fetch `catch`es) — flavor 2 is now visible in the console instead of silent.
 - `hookFetch` captures Twitch's own `Client-ID` and persisted-query `sha256Hash` from live GQL traffic and self-heals the hardcoded values (`UpdateClientId` / `UpdateGQLQueryHash`) — guards against rotation of either secret. (The hardcoded pair was verified working server-side on 2026-12-19: usher v2 + embed → HTTP 200, zero `stitched` in the media playlist.)
 - Fixed `stripAdSegments` to actually write rewritten lines back (`lines[i] = line;`) — the tracking-URL rewrite was dead code before.
 - New `LeakAdsInsteadOfBlackScreen` option (default `false`): when enabled, a playlist that still contains the `stitched` ad marker is served as-is — ads play instead of a black screen.
 - Backup search no longer serializes token/usher round trips per player type at ad time (the ~15 s midroll freeze): backup encodings are warmed in the background during clean playback (`BackupEncodingsWarmInterval`, 90 s) and any still-missing ones are fetched in parallel before the search starts. Each ad-laden backup is now logged (`vaft: Backup <type> still contains ads, trying the next player type`).
+- Fixed a regression from the warm-cache change above (`@version` 37.2.1): the three new backup helpers (`fetchBackupEncodings`, `fetchBackupEncodingsIfMissing`, `warmBackupEncodings`) were defined in the main script but missing from the hooked-worker script template, so every m3u8 fetch threw `ReferenceError` inside `processM3U8` and its promise never settled — the player hung on every playlist request (black screen, no autoplay, spinner, then Twitch Error #2000). They are now injected into the worker, and a `processM3U8` failure rejects the fetch instead of hanging it.
 
 **Still open:** flavor 1 (all backups ad-laden) is not fixable client-side; `window.simulateAds()` cannot fabricate `stitched` playlists, so it is not locally reproducible for testing either.
 
@@ -85,7 +86,7 @@ Goals: **reliable** (works as Twitch evolves, no player breakage), **efficient**
 
 ### 1. Fix the playback breakage (reliability — highest priority)
 
-The root cause of freezing/buffering/desync is that during ads the player is forced to consume **multiple different m3u8 files** (main playlist → backup playlist → stripped playlist). The current mitigation is reactive: `monitorPlayerBuffering()` (vaft.user.js:727) polls every 600 ms and fires pause/play or a player reload after `PlayerBufferingSameStateCount` stuck frames.
+The root cause of freezing/buffering/desync is that during ads the player is forced to consume **multiple different m3u8 files** (main playlist → backup playlist → stripped playlist). The current mitigation is reactive: `monitorPlayerBuffering()` (vaft.user.js:766) polls every 600 ms and fires pause/play or a player reload after `PlayerBufferingSameStateCount` stuck frames.
 
 Two mitigations for this area already landed in this fork — diagnostics + the `LeakAdsInsteadOfBlackScreen` escape hatch, see [The black-screen "stripping" bug](#the-black-screen-stripping-bug); the ideas below are still open.
 
@@ -97,27 +98,27 @@ Two mitigations for this area already landed in this fork — diagnostics + the 
 
 The script hardcodes values Twitch can rotate at will:
 
-- Persisted GQL query hash `ed230aa1…` (vaft.user.js:658, `getAccessToken`) and the shared `ClientID` — when Twitch changes these, backup-stream fetching dies silently. **Done in this fork:** `hookFetch` captures Twitch's own `Client-ID` and persisted-query `sha256Hash` from live GQL traffic and self-heals the hardcoded values at runtime (`UpdateClientId` / `UpdateGQLQueryHash`; the hardcoded pair was verified server-side 2026-12-19, kept as fallback), and the swallowed `catch (err) {}` blocks now emit `vaft:` console warnings. Still open: also extract from page state / JS bundles as a second source.
+- Persisted GQL query hash `ed230aa1…` (vaft.user.js:697, `getAccessToken`) and the shared `ClientID` — when Twitch changes these, backup-stream fetching dies silently. **Done in this fork:** `hookFetch` captures Twitch's own `Client-ID` and persisted-query `sha256Hash` from live GQL traffic and self-heals the hardcoded values at runtime (`UpdateClientId` / `UpdateGQLQueryHash`; the hardcoded pair was verified server-side 2026-12-19, kept as fallback), and the swallowed `catch (err) {}` blocks now emit `vaft:` console warnings. Still open: also extract from page state / JS bundles as a second source.
 - `AdSignifier = 'stitched'` is the only ad-detection signal; cross-check against GQL ad-segment markers so a marker change degrades gracefully (stripping mode) instead of leaking ads. *(open)*
 
 ### 3. VOD support (capability)
 
-Currently live-only: `getAccessToken` hardcodes `isLive: true, isVod: false` (vaft.user.js:658) and the buffering monitor only acts when `content.type === 'live'` (vaft.user.js:727). VODs carry preroll/midroll ads through the same HLS pipeline, so:
+Currently live-only: `getAccessToken` hardcodes `isLive: true, isVod: false` (vaft.user.js:697) and the buffering monitor only acts when `content.type === 'live'` (vaft.user.js:766). VODs carry preroll/midroll ads through the same HLS pipeline, so:
 
 - Detect VOD playback (`content.type === 'vod'`, parse the vodID from the URL) and request tokens with `isVod: true`.
 - Reuse the same backup/strip machinery on VOD encodings playlists; midroll detection already keys off `"MIDROLL"` tags.
 
 ### 4. Reduce request churn (efficiency)
 
-- Backup fetch does up to 3 player types × 2 passes × (token + encodings + playlist) requests per ad break. **Cache the clean encodings playlist + playback token per channel/playerType with a TTL** (token expiry is ~seconds-to-minutes; encodings change only on stream restart — the script already detects dead encodings via a probe fetch, vaft.user.js:295).
-- The preroll ad `.ts` fetch (one per m3u8 response, vaft.user.js:499) exists to keep Twitch's ad cache warm; keep it but coalesce with the strip logic so it doesn't double-request.
-- Post-reload "minimal requests" window (vaft.user.js:522) is a band-aid for the same churn — fixing #1 above makes it unnecessary.
+- Backup fetch does up to 3 player types × 2 passes × (token + encodings + playlist) requests per ad break. **Cache the clean encodings playlist + playback token per channel/playerType with a TTL** (token expiry is ~seconds-to-minutes; encodings change only on stream restart — the script already detects dead encodings via a probe fetch, vaft.user.js:299).
+- The preroll ad `.ts` fetch (one per m3u8 response, vaft.user.js:553) exists to keep Twitch's ad cache warm; keep it but coalesce with the strip logic so it doesn't double-request.
+- Post-reload "minimal requests" window (vaft.user.js:577) is a band-aid for the same churn — fixing #1 above makes it unnecessary.
 
 ### 5. Maintainability (housekeeping)
 
 - **Single source of truth.** The two files are byte-for-byte twins except for the uBO wrapper (`twitch-videoad.js text/javascript` first line + hostname check). Generate one from the other via a tiny build step (or keep only the userscript and a 3-line loader for uBO) so fixes can't drift.
 - Options in `declareOptions` are compile-time constants; expose the `PlayerBuffering*`/`AlwaysReloadPlayerOnAd`/`SkipPlayerReloadOnHevc` knobs as a small localStorage-backed settings UI (or at minimum documented one-line edits) — upstream's issues.md is essentially a manual tuning guide.
-- Add regression coverage around `window.simulateAds()` / `window.allSegmentsAreAdSegments()` (vaft.user.js:1147) — they exist but nothing exercises them; a headless harness could assert "no ad segment reaches the player" across fake-ad scenarios before each release.
+- Add regression coverage around `window.simulateAds()` / `window.allSegmentsAreAdSegments()` (vaft.user.js:1186) — they exist but nothing exercises them; a headless harness could assert "no ad segment reaches the player" across fake-ad scenarios before each release.
 
 ### Explicitly out of scope (unless asked)
 
