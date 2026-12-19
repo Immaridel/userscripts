@@ -17,7 +17,7 @@ Two variants live in this directory (nearly identical, ~1100 lines each):
 | `vaft.user.js` | A userscript manager (Violentmonkey, Tampermonkey) |
 | `vaft-ublock-origin.js` | uBlock Origin "My filters" / user resources |
 
-Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.1` locally (upstream `37.0.0`; internal solution version 25).
+Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.2` locally (upstream `37.0.0`; internal solution version 26).
 
 ## Installation
 
@@ -69,7 +69,7 @@ Start a stream during an ad break: the top-left banner should read `Blocking ads
 1. **All backups come back ad-laden** — every candidate playlist still contains `stitched` ad segments, so stripping removes everything.
 2. **All backup fetches fail** (403/404/network) — previously swallowed by empty `catch (err) {}` blocks: no console output at all, then the original (ad) playlist gets stripped → black screen.
 
-**What this fork changed** (`@version` 37.2.1):
+**What this fork changed** (`@version` 37.2.2):
 
 - `vaft:` `console.warn` diagnostics on every backup-failure path (GQL `errors` response, non-200 token, non-200 usher, both fetch `catch`es) — flavor 2 is now visible in the console instead of silent.
 - `hookFetch` captures Twitch's own `Client-ID` and persisted-query `sha256Hash` from live GQL traffic and self-heals the hardcoded values (`UpdateClientId` / `UpdateGQLQueryHash`) — guards against rotation of either secret. (The hardcoded pair was verified working server-side on 2026-12-19: usher v2 + embed → HTTP 200, zero `stitched` in the media playlist.)
@@ -77,6 +77,7 @@ Start a stream during an ad break: the top-left banner should read `Blocking ads
 - New `LeakAdsInsteadOfBlackScreen` option (default `false`): when enabled, a playlist that still contains the `stitched` ad marker is served as-is — ads play instead of a black screen.
 - Backup search no longer serializes token/usher round trips per player type at ad time (the ~15 s midroll freeze): backup encodings are warmed in the background during clean playback (`BackupEncodingsWarmInterval`, 90 s) and any still-missing ones are fetched in parallel before the search starts. Each ad-laden backup is now logged (`vaft: Backup <type> still contains ads, trying the next player type`).
 - Fixed a regression from the warm-cache change above (`@version` 37.2.1): the three new backup helpers (`fetchBackupEncodings`, `fetchBackupEncodingsIfMissing`, `warmBackupEncodings`) were defined in the main script but missing from the hooked-worker script template, so every m3u8 fetch threw `ReferenceError` inside `processM3U8` and its promise never settled — the player hung on every playlist request (black screen, no autoplay, spinner, then Twitch Error #2000). They are now injected into the worker, and a `processM3U8` failure rejects the fetch instead of hanging it.
+- Added a one-time `vaft vNN loaded` console log so the loaded copy can be identified in the browser console, and bumped the conflict-guard version so a fresh copy always supersedes older ones (`@version` 37.2.2).
 
 **Still open:** flavor 1 (all backups ad-laden) is not fixable client-side; `window.simulateAds()` cannot fabricate `stitched` playlists, so it is not locally reproducible for testing either.
 
