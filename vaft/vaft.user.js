@@ -3,8 +3,8 @@
 // @namespace    https://github.com/pixeltris/TwitchAdSolutions
 // @version      37.2.2
 // @description  Multiple solutions for blocking Twitch ads (vaft)
-// @updateURL    https://github.com/pixeltris/TwitchAdSolutions/raw/master/vaft/vaft.user.js
-// @downloadURL  https://github.com/pixeltris/TwitchAdSolutions/raw/master/vaft/vaft.user.js
+// @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
+// @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
 // @author       https://github.com/cleanlock/VideoAdBlockForTwitch#credits
 // @match        *://*.twitch.tv/*
 // @run-at       document-start
