@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         vaft (Immaridel)
 // @namespace    https://github.com/Immaridel/userscripts
-// @version      37.2.8
+// @version      37.3.0
 // @description  Multiple solutions for blocking Twitch ads (vaft)
 // @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
 // @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
@@ -12,6 +12,8 @@
 // @grant        none
 // ==/UserScript==
 // Fork of TwitchAdSolutions (abandoned upstream). Source: https://github.com/pixeltris/TwitchAdSolutions/
+// Ad-segment backup merge (MergeAdSegmentsWithBackups) adapted from Purple Adblocker (Apache-2.0, (c) Arthur Bolsoni):
+// https://github.com/arthurbolsoni/Purple-adblock — see THIRD-PARTY-NOTICES.md.
 (function() {
     'use strict';
     const ourImmaridelVariant = 'tm29';// Used to prevent conflicts with outdated versions of the scripts
@@ -64,6 +66,7 @@
         scope.LeakAdsInsteadOfBlackScreen = false;// Blank ad segments out instead of leaking them (leaking plays the low-res ad + shrinks the video window and has been seen to crash the player with #2000)
         scope.AdSegmentCache = new Map();
         scope.AllSegmentsAreAdSegments = false;
+        scope.MergeAdSegmentsWithBackups = true;//Replace ad segments of ad-laden backups with the backup's own live segments instead of rejecting the backup
     }
     let isActivelyStrippingAds = false;
     let localStorageHookFailed = false;
@@ -140,6 +143,11 @@
                 const newBlobStr = `
                     const pendingFetchRequests = new Map();
                     ${stripAdSegments.toString()}
+                    ${readM3u8Segments.toString()}
+                    ${mapsOfM3u8Lines.toString()}
+                    ${nearestM3u8Segment.toString()}
+                    ${liveBaseOfM3u8Lines.toString()}
+                    ${mergeAdSegments.toString()}
                     ${getStreamUrlForResolution.toString()}
                     ${processM3U8.toString()}
                     ${fetchBackupEncodings.toString()}
@@ -403,6 +411,139 @@
         }
         return newServerTime ? encodingsM3u8.replace(new RegExp('(SERVER-TIME=")[0-9.]+"'), `SERVER-TIME="${newServerTime}"`) : encodingsM3u8;
     }
+    // --- Ad-segment backup merge, adapted from Purple Adblocker (Apache-2.0, (c) Arthur Bolsoni) ---
+    // https://github.com/arthurbolsoni/Purple-adblock (serviceWorker/src/modules/player/{segments,sequence,m3u8}.ts);
+    // see THIRD-PARTY-NOTICES.md. Differences from Purple: one backup playlist per merge (vaft fetches
+    // backups sequentially), and ad detection uses the ',live' EXTINF convention shared with
+    // stripAdSegments instead of Purple's marker lists.
+    function readM3u8Segments(lines) {
+        const segments = [];
+        const EXTINF = /^#EXTINF:([^,]*),?(.*)$/;
+        let extinf = -1;
+        let ownTime = null;
+        lines.forEach((raw, index) => {
+            const line = raw.trim();
+            if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) {
+                const time = Date.parse(line.slice('#EXT-X-PROGRAM-DATE-TIME:'.length));
+                ownTime = Number.isNaN(time) ? null : time;
+            } else if (line.startsWith('#EXTINF:')) {
+                extinf = index;
+            } else if (line && !line.startsWith('#')) {
+                const [, durationText = '', title = ''] = extinf >= 0 ? EXTINF.exec(lines[extinf].trim()) ?? [] : [];
+                const previous = segments[segments.length - 1];
+                const time = ownTime ?? (previous?.time != null ? previous.time + previous.duration * 1000 : null);
+                segments.push({ extinf, uri: index, duration: parseFloat(durationText) || 0, durationText, title: title.trim(), time });
+                extinf = -1;
+                ownTime = null;
+            }
+        });
+        return segments;
+    }
+    function mapsOfM3u8Lines(lines, segments) {
+        const maps = [];
+        let current = null;
+        let next = 0;
+        lines.forEach((raw, index) => {
+            const line = raw.trim();
+            if (line.startsWith('#EXT-X-MAP:')) current = line;
+            while (next < segments.length && segments[next].uri === index) {
+                maps.push(current);
+                next++;
+            }
+        });
+        return maps;
+    }
+    function nearestM3u8Segment(segment, candidates) {
+        if (segment.time == null) return undefined;
+        const tolerance = ((segment.duration > 0 ? segment.duration : 2) * 1000) / 2;
+        let best;
+        for (const candidate of candidates) {
+            if (candidate.time == null) continue;
+            const distance = Math.abs(candidate.time - segment.time);
+            if (distance < tolerance && (!best || distance < Math.abs(best.time - segment.time))) best = candidate;
+        }
+        return best;
+    }
+    function liveBaseOfM3u8Lines(lines, count, ads) {
+        const tag = '#EXT-X-TWITCH-LIVE-SEQUENCE:';
+        const line = lines.find((raw) => raw.trim().startsWith(tag));
+        const value = line ? Number(line.trim().slice(tag.length)) : NaN;
+        const live = Number.isInteger(value) ? value : null;
+        if (live == null) return null;
+        return !ads.length || Math.min(...ads) + ads.length === count ? live : null;
+    }
+    function mergeAdSegments(mainText, backupText) {
+        const lines = mainText.replaceAll('\r', '').split('\n');
+        const backupLines = backupText.replaceAll('\r', '').split('\n');
+        const segments = readM3u8Segments(lines);
+        const backupSegments = readM3u8Segments(backupLines);
+        const mainMaps = mapsOfM3u8Lines(lines, segments);
+        const backupMaps = mapsOfM3u8Lines(backupLines, backupSegments);
+        // A segment is an ad when its #EXTINF lacks ',live' — the same convention stripAdSegments uses
+        const adIndexesOf = (segs, playlistLines) => {
+            const ads = new Set();
+            segs.forEach((segment, index) => {
+                if (segment.extinf >= 0 && !playlistLines[segment.extinf].includes(',live')) ads.add(index);
+            });
+            return ads;
+        };
+        const mainAds = adIndexesOf(segments, lines);
+        const backupAds = adIndexesOf(backupSegments, backupLines);
+        const mainBase = liveBaseOfM3u8Lines(lines, segments.length, [...mainAds]);
+        const backupBase = liveBaseOfM3u8Lines(backupLines, backupSegments.length, [...backupAds]);
+        const candidates = backupSegments.flatMap((segment, index) => backupAds.has(index) ? [] : [{ ...segment, uriLine: backupLines[segment.uri].trim(), map: backupMaps[index], live: backupBase == null ? null : backupBase + index }]);
+        const replacements = new Map();
+        const remaining = [];
+        for (const [index, segment] of segments.entries()) {
+            if (!mainAds.has(index)) continue;
+            const usable = (candidate) => (candidate.map == null) === (mainMaps[index] == null);
+            const fitting = candidates.filter(usable);
+            let replacement;
+            if (mainBase != null && fitting.length && fitting[0].live != null) {
+                replacement = fitting.find((candidate) => candidate.live === mainBase + index);
+            } else {
+                replacement = nearestM3u8Segment(segment, fitting);
+            }
+            if (replacement) replacements.set(index, replacement);
+            else remaining.push(index);
+        }
+        if (!replacements.size) return { text: mainText, replaced: 0, remaining };
+        // Output assembly (Purple m3u8.ts mergeWithBackups): keep every main line, swap only the replaced
+        // segments' #EXTINF/URI lines, and carry EXT-X-MAP lines across when a replacement needs one.
+        const anchors = new Map(segments.map((segment, index) => [segment.extinf >= 0 ? segment.extinf : segment.uri, index]));
+        const lastUri = segments.length ? segments[segments.length - 1].uri : -1;
+        const out = [];
+        let mainMap = null;
+        let outMap = null;
+        const useMap = (map) => {
+            if (map == null || map === outMap) return;
+            out.push(map);
+            outMap = map;
+        };
+        lines.forEach((raw, index) => {
+            const line = raw.trim();
+            if (line.startsWith('#EXT-X-MAP:')) {
+                mainMap = outMap = line;
+                out.push(raw);
+                return;
+            }
+            const anchored = anchors.get(index);
+            if (anchored != null) useMap(replacements.get(anchored)?.map ?? mainMap);
+            else if (index > lastUri && (line.startsWith('#EXT-X-TWITCH-PREFETCH:') || line.startsWith('#EXT-X-PRELOAD-HINT:') || line.startsWith('#EXT-X-PART:'))) useMap(mainMap);
+            const owner = segments.findIndex((segment) => segment.extinf === index || segment.uri === index);
+            const replacement = owner >= 0 ? replacements.get(owner) : undefined;
+            if (!replacement) out.push(raw);
+            else if (segments[owner].extinf === index) out.push('#EXTINF:' + replacement.durationText + ',' + replacement.title);
+            else out.push(replacement.uriLine);
+        });
+        if (replacements.size > 0) {
+            // vaft precedent (stripAdSegments): no low latency during ads, otherwise the player can prefetch ad segments
+            for (let i = 0; i < out.length; i++) {
+                if (out[i].startsWith('#EXT-X-TWITCH-PREFETCH:')) out[i] = '';
+            }
+        }
+        return { text: out.join('\n'), replaced: replacements.size, remaining };
+    }
     function stripAdSegments(textStr, stripAllSegments, streamInfo) {
         let hasStrippedAdSegments = false;
         const lines = textStr.replaceAll('\r', '').split('\n');
@@ -577,6 +718,7 @@
             let backupPlayerType = null;
             let backupM3u8 = null;
             let fallbackM3u8 = null;
+            let bestMerge = null;
             let startIndex = 0;
             let isDoingMinimalRequests = false;
             if (streamInfo.LastPlayerReload > Date.now() - PlayerReloadMinimalRequestsTime) {
@@ -617,6 +759,22 @@
                                         break;
                                     }
                                     if (m3u8Text.includes(AdSignifier)) {
+                                        if (MergeAdSegmentsWithBackups && !AllSegmentsAreAdSegments && !isDoingMinimalRequests) {
+                                            // Purple-adblock style merge: replace this backup's ad segments with its own
+                                            // live segments instead of rejecting the backup. Full merge = adopt + stop;
+                                            // partial merge = keep the best one (most replacements) as a last resort.
+                                            const merge = mergeAdSegments(textStr, m3u8Text);
+                                            if (merge.replaced > 0) {
+                                                if (merge.remaining.length === 0) {
+                                                    backupPlayerType = playerType;
+                                                    backupM3u8 = merge.text;
+                                                    break;
+                                                }
+                                                if (!bestMerge || merge.replaced > bestMerge.replaced) {
+                                                    bestMerge = { playerType: playerType, text: merge.text, replaced: merge.replaced, remaining: merge.remaining.length };
+                                                }
+                                            }
+                                        }
                                         if (DEBUG) {
                                             console.log('vaft: Backup ' + playerType + ' still contains ads, trying the next player type');
                                         }
@@ -640,6 +798,10 @@
                         break;
                     }
                 }
+            }
+            if (!backupM3u8 && bestMerge) {
+                backupPlayerType = bestMerge.playerType;
+                backupM3u8 = bestMerge.text;
             }
             if (!backupM3u8 && fallbackM3u8) {
                 backupPlayerType = FallbackPlayerType;
