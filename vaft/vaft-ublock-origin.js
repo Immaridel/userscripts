@@ -3,7 +3,7 @@ twitch-videoad.js text/javascript
 (function() {
     if ( /(^|\.)twitch\.tv$/.test(document.location.hostname) === false ) { return; }
     'use strict';
-    const ourImmaridelVersion = 28;// Used to prevent conflicts with outdated versions of the scripts
+    const                     ourImmaridelVersion = 29;// Used to prevent conflicts with outdated versions of the scripts
     if (typeof window.immaridelVersion !== 'undefined' && window.immaridelVersion >= ourImmaridelVersion) {
         console.log("skipping vaft as there's another script active. ourVersion:" + ourImmaridelVersion + " activeVersion:" + window.immaridelVersion);
         window.immaridelVersion = ourImmaridelVersion;
@@ -541,7 +541,7 @@ twitch-videoad.js text/javascript
                             // Only request one .ts file per .m3u8 request to avoid making too many requests
                             //console.log('Fetch ad .ts file');
                             streamInfo.RequestedAds.add(lines[i + 1]);
-                            fetch(lines[i + 1]).then((response)=>{response.blob()});
+                            fetch(lines[i + 1]).then((response)=>{response.blob()}).catch(()=>{});
                             break;
                         }
                     }
@@ -848,7 +848,7 @@ twitch-videoad.js text/javascript
             }
             if (adBlockDiv != null) {
                 isActivelyStrippingAds = data.isStrippingAdSegments;
-                adBlockDiv.P.textContent = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : '');// + (data.numStrippedAdSegments > 0 ? ` (${data.numStrippedAdSegments})` : '');
+                adBlockDiv.P.textContent = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : ((LeakAdsInsteadOfBlackScreen && !data.isStrippingAdSegments) ? ' (leaking)' : '') + (data.numStrippedAdSegments > 0 ? ` (${data.numStrippedAdSegments})` : ''));
                 adBlockDiv.style.display = data.hasAds && playerBufferState.isLive ? 'block' : 'none';
             }
         }
@@ -935,11 +935,15 @@ twitch-videoad.js text/javascript
                 currentMutedLS = localStorage.getItem(lsKeyMuted);
                 currentVolumeLS = localStorage.getItem(lsKeyVolume);
                 if (localStorageHookFailed && player?.core?.state) {
-                    localStorage.setItem(lsKeyMuted, JSON.stringify({default:player.core.state.muted}));
-                    localStorage.setItem(lsKeyVolume, player.core.state.volume);
+                    try {
+                        localStorage.setItem(lsKeyMuted, JSON.stringify({default:player.core.state.muted}));
+                        localStorage.setItem(lsKeyVolume, player.core.state.volume);
+                    } catch {}
                 }
                 if (localStorageHookFailed && player?.core?.state?.quality?.group) {
-                    localStorage.setItem(lsKeyQuality, JSON.stringify({default:player.core.state.quality.group}));
+                    try {
+                        localStorage.setItem(lsKeyQuality, JSON.stringify({default:player.core.state.quality.group}));
+                    } catch {}
                 }
             } catch {}
             console.log('Reloading Twitch player');
