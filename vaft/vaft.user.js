@@ -530,6 +530,10 @@
             streamInfo.LastPlayerReload = Date.now();
         }
         const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0 || streamInfo.IsShowingAd;
+        if (!haveAdTags) {
+            // Warm the backup encodings cache during clean playback so the ad-time search skips token/usher round trips
+            warmBackupEncodings(streamInfo, realFetch).catch(() => {});
+        }
         if (haveAdTags) {
             streamInfo.IsMidroll = textStr.includes('"MIDROLL"') || textStr.includes('"midroll"');
             if (!streamInfo.IsShowingAd) {
