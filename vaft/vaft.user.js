@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         vaft (Immaridel)
 // @namespace    https://github.com/Immaridel/userscripts
-//  * @version    37.2.7
+// @version      37.2.7
 // @description  Multiple solutions for blocking Twitch ads (vaft)
 // @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
 // @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
