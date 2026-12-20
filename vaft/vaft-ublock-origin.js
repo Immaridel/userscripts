@@ -3,7 +3,7 @@ twitch-videoad.js text/javascript
 (function() {
     if ( /(^|\.)twitch\.tv$/.test(document.location.hostname) === false ) { return; }
     'use strict';
-    const ourImmaridelVersion = 27;// Used to prevent conflicts with outdated versions of the scripts
+    const ourImmaridelVersion = 28;// Used to prevent conflicts with outdated versions of the scripts
     if (typeof window.immaridelVersion !== 'undefined' && window.immaridelVersion >= ourImmaridelVersion) {
         console.log("skipping vaft as there's another script active. ourVersion:" + ourImmaridelVersion + " activeVersion:" + window.immaridelVersion);
         window.immaridelVersion = ourImmaridelVersion;
@@ -48,7 +48,7 @@ twitch-videoad.js text/javascript
         scope.PlayerBufferingPrerollCheckOffset = 5;// How far the stream need to move before doing the buffering mitigation (depends on PlayerBufferingPrerollCheckEnabled being true)
         scope.V2API = false;
         scope.IsAdStrippingEnabled = true;
-        scope.LeakAdsInsteadOfBlackScreen = false;// When no ad-free backup stream is available, play the ads instead of stripping everything to a black screen
+        scope.LeakAdsInsteadOfBlackScreen = true;// Play the ads (or serve a clean backup untouched) instead of blanking segments out, which stalls players that can't play the blank stubs
         scope.AdSegmentCache = new Map();
         scope.AllSegmentsAreAdSegments = false;
     }
@@ -638,9 +638,9 @@ twitch-videoad.js text/javascript
             }
             // TODO: Improve hevc stripping. It should always strip when there is a codec mismatch (both ways)
             const stripHevc = isHevc && streamInfo.ModifiedM3U8;
-            if (LeakAdsInsteadOfBlackScreen && (backupM3u8 || textStr).includes(AdSignifier)) {
-                // No ad-free backup stream was found, so the only content available is ads.
-                // Leak them (with their banners) instead of stripping everything to a black screen.
+            if (LeakAdsInsteadOfBlackScreen) {
+                // Leak the ads (or serve a clean backup untouched) instead of blanking
+                // segments out, which stalls players that can't play the blank stubs.
                 streamInfo.IsStrippingAdSegments = false;
                 streamInfo.NumStrippedAdSegments = 0;
             } else if (IsAdStrippingEnabled || stripHevc) {

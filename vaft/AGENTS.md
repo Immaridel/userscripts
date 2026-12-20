@@ -10,7 +10,7 @@ Fork of pixeltris/TwitchAdSolutions `vaft` — blocks Twitch ads by rewriting m3
 
 | File | Role | Notes |
 |---|---|---|
-| `vaft.user.js` | Tampermonkey userscript, 1198 lines | `@version 37.2.3` at L4 |
+| `vaft.user.js` | Tampermonkey userscript, 1198 lines | `@version 37.2.4` at L4 |
 | `vaft-ublock-origin.js` | uBlock Origin resource file, 1187 lines | line 1 is `twitch-videoad.js text/javascript` (NOT JS); no `@version` |
 | `README.md` | User-facing docs + "What this fork changed" changelog | update on behavior changes |
 | `AGENTS.md` | This file | |
@@ -24,7 +24,7 @@ Every code edit MUST be mirrored into BOTH script files, then verified:
 3. Twin parity: CRLF-stripped diff of the two files must show ONLY the expected deltas: the TM userscript header block (L1–13) vs uBO's single line 1, and uBO's IIFE hostname guard (`if (/(^|\.)twitch\.tv$/.test(document.location.hostname) === false ) { return; }`).
 4. CRLF: `file` must report "with CRLF line terminators" for all files. The `edit` tool preserves CRLF; never rewrite whole files with LF-only tools.
 
-Version bumps: `@version` only in `vaft.user.js` L4 (+ README refs). Internal `ourImmaridelVersion = 27` / `window.immaridelVersion` (TM L17, uBO L6) is the conflict guard — separate from `@version`; bump only when intentionally retiring an installed copy (the guard skips when an active copy's version is `>=`, so injecting a new copy while an older one is active in the same page context will self-skip — remove the old copy first for live tests).
+Version bumps: `@version` only in `vaft.user.js` L4 (+ README refs). Internal `ourImmaridelVersion = 28` / `window.immaridelVersion` (TM L17, uBO L6) is the conflict guard — separate from `@version`; bump only when intentionally retiring an installed copy (the guard skips when an active copy's version is `>=`, so injecting a new copy while an older one is active in the same page context will self-skip — remove the old copy first for live tests).
 
 ## Architecture map (`vaft.user.js` anchors; uBO twin is ~11 lines earlier)
 

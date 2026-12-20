@@ -8,7 +8,7 @@ These scripts are designed to block ads on the website Twitch.tv. They work, cur
 
 ## What this is
 
-`vaft` ("Video Ad-Free Twitch") hooks Twitch's HLS worker fetch, detects ad segments in the `.m3u8` playlists, and transparently serves a clean backup stream (fetched with alternate `playerType` access tokens) in place of the ad-broken one. When no clean backup is available it falls back to stripping ad segments from the playlist — a fallback that in practice yields a black screen for the whole ad duration (see [The black-screen "stripping" bug](#the-black-screen-stripping-bug)). This fork adds a `LeakAdsInsteadOfBlackScreen` option (default off) to leak the ads instead of serving a stripped playlist.
+`vaft` ("Video Ad-Free Twitch") hooks Twitch's HLS worker fetch, detects ad segments in the `.m3u8` playlists, and transparently serves a clean backup stream (fetched with alternate `playerType` access tokens) in place of the ad-broken one. Upstream, when no clean backup is available it fell back to stripping ad segments — a fallback that in practice yields a black screen for the whole ad duration (see [The black-screen "stripping" bug](#the-black-screen-stripping-bug)). This fork makes leaking ads the default (`LeakAdsInsteadOfBlackScreen`, default on): during ads the clean backup plays untouched or the ads leak with the banner up — stripping to blank stubs, which stalls players, is now opt-in.
 
 Two variants live in this directory (nearly identical, ~1100 lines each):
 
@@ -17,7 +17,7 @@ Two variants live in this directory (nearly identical, ~1100 lines each):
 | `vaft.user.js` | A userscript manager (Violentmonkey, Tampermonkey) |
 | `vaft-ublock-origin.js` | uBlock Origin "My filters" / user resources |
 
-Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.3` locally (upstream `37.0.0`; internal conflict-guard version 27).
+Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.4` locally (upstream `37.0.0`; internal conflict-guard version 28).
 
 ## Installation
 
@@ -50,7 +50,7 @@ Caveats from upstream: the uBO injection has [randomly stopped applying for unkn
 
 ### Verifying it works
 
-Start a stream during an ad break: the top-left banner should read `Blocking ads (embed)` (or `stripping`). `Blocking ads (stripping)` means no clean backup stream was found — the script is stripping the only content it has, which in practice means a black screen for the whole ad duration (see [The black-screen "stripping" bug](#the-black-screen-stripping-bug)). The console will show `vaft:` warnings explaining why each backup fetch failed.
+Start a stream during an ad break: the top-left banner should read `Blocking ads (embed)` (clean backup serving) or `Blocking ads` (ads leaked, playback continues). `Blocking ads (stripping)` only appears with `LeakAdsInsteadOfBlackScreen = false` — the old strip-to-black behavior, which stalls players (see [The black-screen "stripping" bug](#the-black-screen-stripping-bug)). The console will show `vaft:` warnings explaining why each backup fetch failed.
 
 ### Known limitations (upstream `issues.md`)
 
@@ -79,6 +79,7 @@ Start a stream during an ad break: the top-left banner should read `Blocking ads
 - Fixed a regression from the warm-cache change above (`@version` 37.2.1): the three new backup helpers (`fetchBackupEncodings`, `fetchBackupEncodingsIfMissing`, `warmBackupEncodings`) were defined in the main script but missing from the hooked-worker script template, so every m3u8 fetch threw `ReferenceError` inside `processM3U8` and its promise never settled — the player hung on every playlist request (black screen, no autoplay, spinner, then Twitch Error #2000). They are now injected into the worker, and a `processM3U8` failure rejects the fetch instead of hanging it.
 - Added a one-time `vaft vNN loaded` console log so the loaded copy can be identified in the browser console, and bumped the conflict-guard version so a fresh copy always supersedes older ones (`@version` 37.2.2).
 - Renamed the project from the abandoned upstream's "TwitchAdSolutions" to **vaft (Immaridel)**: `@name`/`@namespace` repointed, the conflict-guard global renamed `window.twitchAdSolutionsVersion` → `window.immaridelVersion` (so an old-named copy no longer suppresses this one — uninstall it), and an attribution comment citing the original repo added to both variants (`@version` 37.2.3).
+- **Playback now continues through ads** (reported regression: preroll/midroll ads paused playback with the banner reading "Blocking midroll ads (stripping)"): the blank MP4 stubs used for stripped segments stall players that can't play them (notably HEVC streams, whose ad segments are blanked wholesale even when a clean backup exists). `LeakAdsInsteadOfBlackScreen` now defaults to `true` and the leak gate is unconditional — a clean backup serves untouched (higher resolution when the backup ladder offers it), ad playlists leak with the banner up, and no blank stubs are ever generated. Set the option back to `false` for the old strip-to-black behavior (`@version` 37.2.4).
 
 **Still open:** flavor 1 (all backups ad-laden) is not fixable client-side; `window.simulateAds()` cannot fabricate `stitched` playlists, so it is not locally reproducible for testing either.
 
