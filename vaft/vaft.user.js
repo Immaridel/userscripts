@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         vaft (Immaridel)
 // @namespace    https://github.com/Immaridel/userscripts
-// @version        37.2.5
+// @version        37.2.6
 // @description  Multiple solutions for blocking Twitch ads (vaft)
 // @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
 // @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
@@ -25,7 +25,7 @@
     console.log("vaft v" + ourImmaridelVariant + " loaded");
     const DEBUG = false;// Set to true to see verbose per-request console logs
     function declareOptions(scope) {
-        scope.AdSignifier = 'stitched';
+        scope.AdSignifier = 'stitched|EXT-X-TWITCH-PREFETCH';
         scope.ClientID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
         scope.GQLQueryHash = 'ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9';
         scope.BackupPlayerTypes = [
@@ -61,7 +61,7 @@
         scope.PlayerBufferingPrerollCheckOffset = 5;// How far the stream need to move before doing the buffering mitigation (depends on PlayerBufferingPrerollCheckEnabled being true)
         scope.V2API = false;
         scope.IsAdStrippingEnabled = true;
-        scope.LeakAdsInsteadOfBlackScreen = true;// Play the ads (or serve a clean backup untouched) instead of blanking segments out, which stalls players that can't play the blank stubs
+        scope.LeakAdsInsteadOfBlackScreen = false;// Blank ad segments out instead of leaking them (leaking plays the low-res ad + shrinks the video window and has been seen to crash the player with #2000)
         scope.AD_CACHE_TTL = 120000;// How long (ms) a stripped ad-segment entry stays in AdSegmentCache
         scope.AdSegmentCache = new Map();
         scope.AllSegmentsAreAdSegments = false;
@@ -530,7 +530,7 @@
             HasTriggeredPlayerReload = false;
             streamInfo.LastPlayerReload = Date.now();
         }
-        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
+        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0 || streamInfo.IsShowingAd;
         if (!haveAdTags) {
             // Warm the backup encodings cache during clean playback so the ad-time search skips token/usher round trips
             warmBackupEncodings(streamInfo, realFetch).catch(() => {});
@@ -579,6 +579,7 @@
             let fallbackM3u8 = null;
             let startIndex = 0;
             let isDoingMinimalRequests = false;
+            const allowLeakingBackup = !LeakAdsInsteadOfBlackScreen;
             if (streamInfo.LastPlayerReload > Date.now() - PlayerReloadMinimalRequestsTime) {
                 // When doing player reload there are a lot of requests which causes the backup stream to load in slow. Briefly prefer using a single version to prevent long delays
                 startIndex = PlayerReloadMinimalRequestsPlayerIndex;
@@ -607,7 +608,7 @@
                             const streamM3u8Response = await realFetch(streamM3u8Url);
                             if (streamM3u8Response.status == 200) {
                                 const m3u8Text = await streamM3u8Response.text();
-                                if (m3u8Text) {
+                                if (m3u8Text && allowLeakingBackup) {
                                     if (playerType == FallbackPlayerType) {
                                         fallbackM3u8 = m3u8Text;
                                     }
@@ -665,19 +666,40 @@
                 textStr = stripAdSegments(textStr, stripHevc, streamInfo);
             }
         } else if (streamInfo.IsShowingAd) {
+            // Ad playback just ended. Twitch only signals this with one stitched-less playlist between
+            // two ad playlists, so the latched IsShowingAd flag is what catches the switch back.
             if (DEBUG) {
                 console.log('Finished blocking ads');
             }
             streamInfo.IsShowingAd = false;
-            streamInfo.IsStrippingAdSegments = false;
-            streamInfo.NumStrippedAdSegments = 0;
             streamInfo.ActiveBackupPlayerType = null;
             if (streamInfo.IsUsingModifiedM3U8 || ReloadPlayerAfterAd) {
-                streamInfo.IsUsingModifiedM3U8 = false;
-                streamInfo.LastPlayerReload = Date.now();
-                postMessage({
-                    key: 'ReloadPlayer'
-                });
+                // Player reload is slow (page teardown + stream reconnect), so the next ad playlist
+                // can slip past a one-request latching window. Keep serving blanked segments until
+                // the reload actually lands, then do the reload to restore full quality.
+                if (!streamInfo.IsStrippingAdSegments && IsAdStrippingEnabled) {
+                    const lines = textStr.replaceAll('\r', '').split('\n');
+                    for (let i = 0; i < lines.length - 1; i++) {
+                        if (lines[i].startsWith('#EXTINF')) {
+                            AdSegmentCache.set(lines[i + 1], Date.now());
+                            streamInfo.IsStrippingAdSegments = true;
+                        }
+                    }
+                }
+                if (streamInfo.IsStrippingAdSegments || streamInfo.LastPlayerReload > Date.now() - PlayerReloadMinimalRequestsTime) {
+                    // Wait until the blanked segments expire, otherwise the player reload can cut off
+                    // mid-ad and Twitch will restart it from the beginning
+                    if (DEBUG) {
+                        console.log('vaft: Ad ended, reloading player in ' + AD_CACHE_TTL + 'ms');
+                    }
+                    streamInfo.LastPlayerReload = Date.now();
+                    clearTimeout(streamInfo.PlayerReloadTimer);
+                    streamInfo.PlayerReloadTimer = setTimeout(function() {
+                        postMessage({
+                            key: 'ReloadPlayer'
+                        });
+                    }, AD_CACHE_TTL);
+                }
             } else {
                 postMessage({
                     key: 'PauseResumePlayer'
