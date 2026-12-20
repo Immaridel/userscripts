@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         vaft (Immaridel)
 // @namespace    https://github.com/Immaridel/userscripts
-// @version        37.2.6
+//  * @version    37.2.7
 // @description  Multiple solutions for blocking Twitch ads (vaft)
 // @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
 // @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
@@ -25,7 +25,7 @@
     console.log("vaft v" + ourImmaridelVariant + " loaded");
     const DEBUG = false;// Set to true to see verbose per-request console logs
     function declareOptions(scope) {
-        scope.AdSignifier = 'stitched|EXT-X-TWITCH-PREFETCH';
+        scope.AdSignifier = 'stitched';
         scope.ClientID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
         scope.GQLQueryHash = 'ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9';
         scope.BackupPlayerTypes = [
@@ -62,7 +62,6 @@
         scope.V2API = false;
         scope.IsAdStrippingEnabled = true;
         scope.LeakAdsInsteadOfBlackScreen = false;// Blank ad segments out instead of leaking them (leaking plays the low-res ad + shrinks the video window and has been seen to crash the player with #2000)
-        scope.AD_CACHE_TTL = 120000;// How long (ms) a stripped ad-segment entry stays in AdSegmentCache
         scope.AdSegmentCache = new Map();
         scope.AllSegmentsAreAdSegments = false;
     }
@@ -530,40 +529,12 @@
             HasTriggeredPlayerReload = false;
             streamInfo.LastPlayerReload = Date.now();
         }
-        let haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
-        let isAdPlaylist = false;
-        if (!haveAdTags) {
-            // Twitch may no longer tag ad playlists with the 'stitched' signifier. Detect them
-            // structurally: an ad playlist has a single variant, or segments with no tracking tags.
-            const probeLines = textStr.replaceAll('\r', '').split('\n');
-            let variantCount = 0;
-            let trackingCount = 0;
-            for (let i = 0; i < probeLines.length; i++) {
-                const probeLine = probeLines[i];
-                if (probeLine.startsWith('#EXT-X-STREAM-INF')) {
-                    variantCount++;
-                }
-                if (probeLine.includes('X-TV-TWITCH-AD')) {
-                    trackingCount++;
-                }
-            }
-            isAdPlaylist = variantCount > 0 ? variantCount < BackupPlayerTypes.length : trackingCount === 0;
-            if (isAdPlaylist) {
-                haveAdTags = true;
-            }
-        }
-        if (haveAdTags) {
-            console.log('vaft: ' + (textStr.includes('"MIDROLL"') || textStr.includes('"midroll"') ? 'Midroll' : 'Ad') + ' playlist detected (' + url.substring(0, 80) + ')');
-        } else if (DEBUG) {
-            console.log('vaft: clean playlist (' + url.substring(0, 80) + ')');
-        }
-        if (DEBUG && isAdPlaylist) {
-            console.log('vaft: ad playlist had no AdSignifier match, structural detection kicked in');
-        }
+        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0 || streamInfo.IsShowingAd;
         if (haveAdTags) {
             streamInfo.IsMidroll = textStr.includes('"MIDROLL"') || textStr.includes('"midroll"');
             if (!streamInfo.IsShowingAd) {
                 streamInfo.IsShowingAd = true;
+                console.log('vaft: Ad playlist detected, ads=true, midroll=' + streamInfo.IsMidroll);
                 postMessage({
                     key: 'UpdateAdBlockBanner',
                     isMidroll: streamInfo.IsMidroll,
@@ -699,32 +670,9 @@
             streamInfo.IsShowingAd = false;
             streamInfo.ActiveBackupPlayerType = null;
             if (streamInfo.IsUsingModifiedM3U8 || ReloadPlayerAfterAd) {
-                // Player reload is slow (page teardown + stream reconnect), so the next ad playlist
-                // can slip past a one-request latching window. Keep serving blanked segments until
-                // the reload actually lands, then do the reload to restore full quality.
-                if (!streamInfo.IsStrippingAdSegments && IsAdStrippingEnabled) {
-                    const lines = textStr.replaceAll('\r', '').split('\n');
-                    for (let i = 0; i < lines.length - 1; i++) {
-                        if (lines[i].startsWith('#EXTINF')) {
-                            AdSegmentCache.set(lines[i + 1], Date.now());
-                            streamInfo.IsStrippingAdSegments = true;
-                        }
-                    }
-                }
-                if (streamInfo.IsStrippingAdSegments || streamInfo.LastPlayerReload > Date.now() - PlayerReloadMinimalRequestsTime) {
-                    // Wait until the blanked segments expire, otherwise the player reload can cut off
-                    // mid-ad and Twitch will restart it from the beginning
-                    if (DEBUG) {
-                        console.log('vaft: Ad ended, reloading player in ' + AD_CACHE_TTL + 'ms');
-                    }
-                    streamInfo.LastPlayerReload = Date.now();
-                    clearTimeout(streamInfo.PlayerReloadTimer);
-                    streamInfo.PlayerReloadTimer = setTimeout(function() {
-                        postMessage({
-                            key: 'ReloadPlayer'
-                        });
-                    }, AD_CACHE_TTL);
-                }
+                postMessage({
+                    key: 'ReloadPlayer'
+                });
             } else {
                 postMessage({
                     key: 'PauseResumePlayer'

@@ -3,13 +3,12 @@ twitch-videoad.js text/javascript
 (function() {
     if ( /(^|\.)twitch\.tv$/.test(document.location.hostname) === false ) { return; }
     'use strict';
-    const                     ourImmaridelVersion = 29;// Used to prevent conflicts with outdated versions of the scripts
+    const ourImmaridelVersion = 27;// Used to prevent conflicts with outdated versions of the scripts
     if (typeof window.immaridelVersion !== 'undefined' && window.immaridelVersion >= ourImmaridelVersion) {
         console.log("skipping vaft as there's another script active. ourVersion:" + ourImmaridelVersion + " activeVersion:" + window.immaridelVersion);
         window.immaridelVersion = ourImmaridelVersion;
         return;
     }
-    const DEBUG = true;// Set to true to see verbose per-request console logs
     window.immaridelVersion = ourImmaridelVersion;
     console.log("vaft v" + ourImmaridelVersion + " loaded");
     function declareOptions(scope) {
@@ -49,7 +48,7 @@ twitch-videoad.js text/javascript
         scope.PlayerBufferingPrerollCheckOffset = 5;// How far the stream need to move before doing the buffering mitigation (depends on PlayerBufferingPrerollCheckEnabled being true)
         scope.V2API = false;
         scope.IsAdStrippingEnabled = true;
-        scope.LeakAdsInsteadOfBlackScreen = true;// Play the ads (or serve a clean backup untouched) instead of blanking segments out, which stalls players that can't play the blank stubs
+        scope.LeakAdsInsteadOfBlackScreen = false;// When no ad-free backup stream is available, play the ads instead of stripping everything to a black screen
         scope.AdSegmentCache = new Map();
         scope.AllSegmentsAreAdSegments = false;
     }
@@ -517,34 +516,8 @@ twitch-videoad.js text/javascript
             HasTriggeredPlayerReload = false;
             streamInfo.LastPlayerReload = Date.now();
         }
-        let haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
-        let isAdPlaylist = false;
+        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
         if (!haveAdTags) {
-            // Twitch no longer tags ad playlists with 'stitched'. Detect them structurally:
-            // playlists with a single variant, or whose segments have no Twitch tracking tags.
-            const probeLines = textStr.split('\n');
-            let variantCount = 0;
-            let trackingCount = 0;
-            for (let i = 0; i < probeLines.length; i++) {
-                const probeLine = probeLines[i];
-                if (probeLine.startsWith('#EXT-X-STREAM-INF')) {
-                    variantCount++;
-                }
-                if (probeLine.includes('X-TV-TWITCH-AD')) {
-                    trackingCount++;
-                }
-            }
-            isAdPlaylist = variantCount > 0 ? variantCount < BackupPlayerTypes.length : trackingCount === 0;
-            if (isAdPlaylist) {
-                haveAdTags = true;
-            }
-        }
-        if (DEBUG && (haveAdTags || streamInfo.IsShowingAd)) {
-            console.log('vaft m3u8 ' + url.substring(0, 60) + ' ad=' + haveAdTags + ' isAdPlaylist=' + isAdPlaylist + ' latched=' + streamInfo.IsShowingAd + ' midroll=' + textStr.includes('"MIDROLL"'));
-        }
-        if (haveAdTags) {
-            console.log('vaft: ' + (textStr.includes('"MIDROLL"') || textStr.includes('"midroll"') ? 'Midroll' : 'Preroll/postroll') + ' playlist detected, blocking ads');
-        } else if (!streamInfo.IsShowingAd) {
             // Warm the backup encodings cache during clean playback so the ad-time search skips token/usher round trips
             warmBackupEncodings(streamInfo, realFetch).catch(() => {});
         }
@@ -568,7 +541,7 @@ twitch-videoad.js text/javascript
                             // Only request one .ts file per .m3u8 request to avoid making too many requests
                             //console.log('Fetch ad .ts file');
                             streamInfo.RequestedAds.add(lines[i + 1]);
-                            fetch(lines[i + 1]).then((response)=>{response.blob()}).catch(()=>{});
+                            fetch(lines[i + 1]).then((response)=>{response.blob()});
                             break;
                         }
                     }
@@ -665,9 +638,9 @@ twitch-videoad.js text/javascript
             }
             // TODO: Improve hevc stripping. It should always strip when there is a codec mismatch (both ways)
             const stripHevc = isHevc && streamInfo.ModifiedM3U8;
-            if (LeakAdsInsteadOfBlackScreen) {
-                // Leak the ads (or serve a clean backup untouched) instead of blanking
-                // segments out, which stalls players that can't play the blank stubs.
+            if (LeakAdsInsteadOfBlackScreen && (backupM3u8 || textStr).includes(AdSignifier)) {
+                // No ad-free backup stream was found, so the only content available is ads.
+                // Leak them (with their banners) instead of stripping everything to a black screen.
                 streamInfo.IsStrippingAdSegments = false;
                 streamInfo.NumStrippedAdSegments = 0;
             } else if (IsAdStrippingEnabled || stripHevc) {
@@ -875,7 +848,7 @@ twitch-videoad.js text/javascript
             }
             if (adBlockDiv != null) {
                 isActivelyStrippingAds = data.isStrippingAdSegments;
-                adBlockDiv.P.textContent = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : ((LeakAdsInsteadOfBlackScreen && !data.isStrippingAdSegments) ? ' (leaking)' : '') + (data.numStrippedAdSegments > 0 ? ` (${data.numStrippedAdSegments})` : ''));
+                adBlockDiv.P.textContent = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : '');// + (data.numStrippedAdSegments > 0 ? ` (${data.numStrippedAdSegments})` : '');
                 adBlockDiv.style.display = data.hasAds && playerBufferState.isLive ? 'block' : 'none';
             }
         }
@@ -962,15 +935,11 @@ twitch-videoad.js text/javascript
                 currentMutedLS = localStorage.getItem(lsKeyMuted);
                 currentVolumeLS = localStorage.getItem(lsKeyVolume);
                 if (localStorageHookFailed && player?.core?.state) {
-                    try {
-                        localStorage.setItem(lsKeyMuted, JSON.stringify({default:player.core.state.muted}));
-                        localStorage.setItem(lsKeyVolume, player.core.state.volume);
-                    } catch {}
+                    localStorage.setItem(lsKeyMuted, JSON.stringify({default:player.core.state.muted}));
+                    localStorage.setItem(lsKeyVolume, player.core.state.volume);
                 }
                 if (localStorageHookFailed && player?.core?.state?.quality?.group) {
-                    try {
-                        localStorage.setItem(lsKeyQuality, JSON.stringify({default:player.core.state.quality.group}));
-                    } catch {}
+                    localStorage.setItem(lsKeyQuality, JSON.stringify({default:player.core.state.quality.group}));
                 }
             } catch {}
             console.log('Reloading Twitch player');
