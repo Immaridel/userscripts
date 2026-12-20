@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         TwitchAdSolutions (vaft)
-// @namespace    https://github.com/pixeltris/TwitchAdSolutions
-// @version      37.2.2
+// @name         vaft (Immaridel)
+// @namespace    https://github.com/Immaridel/userscripts
+// @version      37.2.3
 // @description  Multiple solutions for blocking Twitch ads (vaft)
 // @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
 // @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
@@ -11,16 +11,17 @@
 // @inject-into  page
 // @grant        none
 // ==/UserScript==
+// Fork of TwitchAdSolutions (abandoned upstream). Source: https://github.com/pixeltris/TwitchAdSolutions/
 (function() {
     'use strict';
-    const ourTwitchAdSolutionsVersion = 26;// Used to prevent conflicts with outdated versions of the scripts
-    if (typeof window.twitchAdSolutionsVersion !== 'undefined' && window.twitchAdSolutionsVersion >= ourTwitchAdSolutionsVersion) {
-        console.log("skipping vaft as there's another script active. ourVersion:" + ourTwitchAdSolutionsVersion + " activeVersion:" + window.twitchAdSolutionsVersion);
-        window.twitchAdSolutionsVersion = ourTwitchAdSolutionsVersion;
+    const ourImmaridelVersion = 27;// Used to prevent conflicts with outdated versions of the scripts
+    if (typeof window.immaridelVersion !== 'undefined' && window.immaridelVersion >= ourImmaridelVersion) {
+        console.log("skipping vaft as there's another script active. ourVersion:" + ourImmaridelVersion + " activeVersion:" + window.immaridelVersion);
+        window.immaridelVersion = ourImmaridelVersion;
         return;
     }
-    window.twitchAdSolutionsVersion = ourTwitchAdSolutionsVersion;
-    console.log("vaft v" + ourTwitchAdSolutionsVersion + " loaded");
+    window.immaridelVersion = ourImmaridelVersion;
+    console.log("vaft v" + ourImmaridelVersion + " loaded");
     function declareOptions(scope) {
         scope.AdSignifier = 'stitched';
         scope.ClientID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';

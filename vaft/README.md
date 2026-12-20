@@ -17,7 +17,7 @@ Two variants live in this directory (nearly identical, ~1100 lines each):
 | `vaft.user.js` | A userscript manager (Violentmonkey, Tampermonkey) |
 | `vaft-ublock-origin.js` | uBlock Origin "My filters" / user resources |
 
-Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.2` locally (upstream `37.0.0`; internal solution version 26).
+Upstream history: the repo was archived **2026-03-05** ("no longer interested in Twitch"); the last change to `vaft.user.js` was **2026-02-28** ("Fix vaft streams starting in a paused state when opened in a new tab #492"). Script version is `37.2.3` locally (upstream `37.0.0`; internal conflict-guard version 27).
 
 ## Installation
 
@@ -30,7 +30,7 @@ Upstream history: the repo was archived **2026-03-05** ("no longer interested in
 3. **Chrome (MV3) only:** enable user scripts — `chrome://extensions` → vaft/Tampermonkey/Violentmonkey **Details** → toggle **Allow user scripts** on.
 4. Open Twitch and hard-refresh a stream. Verify in the developer console: you should see `hookWorkerFetch (vaft)` at document start. If the console shows `skipping vaft as there's another script active`, another Twitch ad blocker is loaded — remove it.
 
-The userscript's `@updateURL`/`@downloadURL` point at the upstream GitHub raw files, so an installed copy will auto-update from upstream (frozen since archive). If you fork and modify these scripts locally, bump `@version` and repoint those URLs, or disable auto-update.
+The userscript's `@updateURL`/`@downloadURL` point at this repo's raw files, so installed copies auto-update from here. Note: as of 37.2.3 the script is branded **vaft (Immaridel)** (`@name`/`@namespace` changed from the abandoned TwitchAdSolutions ones), so Tampermonkey/Violentmonkey treat an existing old-named install as a *different* script — uninstall the old one, then install from this repo's `vaft.user.js`.
 
 ### Option B — uBlock Origin
 
@@ -78,6 +78,7 @@ Start a stream during an ad break: the top-left banner should read `Blocking ads
 - Backup search no longer serializes token/usher round trips per player type at ad time (the ~15 s midroll freeze): backup encodings are warmed in the background during clean playback (`BackupEncodingsWarmInterval`, 90 s) and any still-missing ones are fetched in parallel before the search starts. Each ad-laden backup is now logged (`vaft: Backup <type> still contains ads, trying the next player type`).
 - Fixed a regression from the warm-cache change above (`@version` 37.2.1): the three new backup helpers (`fetchBackupEncodings`, `fetchBackupEncodingsIfMissing`, `warmBackupEncodings`) were defined in the main script but missing from the hooked-worker script template, so every m3u8 fetch threw `ReferenceError` inside `processM3U8` and its promise never settled — the player hung on every playlist request (black screen, no autoplay, spinner, then Twitch Error #2000). They are now injected into the worker, and a `processM3U8` failure rejects the fetch instead of hanging it.
 - Added a one-time `vaft vNN loaded` console log so the loaded copy can be identified in the browser console, and bumped the conflict-guard version so a fresh copy always supersedes older ones (`@version` 37.2.2).
+- Renamed the project from the abandoned upstream's "TwitchAdSolutions" to **vaft (Immaridel)**: `@name`/`@namespace` repointed, the conflict-guard global renamed `window.twitchAdSolutionsVersion` → `window.immaridelVersion` (so an old-named copy no longer suppresses this one — uninstall it), and an attribution comment citing the original repo added to both variants (`@version` 37.2.3).
 
 **Still open:** flavor 1 (all backups ad-laden) is not fixable client-side; `window.simulateAds()` cannot fabricate `stitched` playlists, so it is not locally reproducible for testing either.
 

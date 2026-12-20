@@ -1,15 +1,16 @@
 twitch-videoad.js text/javascript
+// Fork of TwitchAdSolutions (abandoned upstream). Source: https://github.com/pixeltris/TwitchAdSolutions/
 (function() {
     if ( /(^|\.)twitch\.tv$/.test(document.location.hostname) === false ) { return; }
     'use strict';
-    const ourTwitchAdSolutionsVersion = 26;// Used to prevent conflicts with outdated versions of the scripts
-    if (typeof window.twitchAdSolutionsVersion !== 'undefined' && window.twitchAdSolutionsVersion >= ourTwitchAdSolutionsVersion) {
-        console.log("skipping vaft as there's another script active. ourVersion:" + ourTwitchAdSolutionsVersion + " activeVersion:" + window.twitchAdSolutionsVersion);
-        window.twitchAdSolutionsVersion = ourTwitchAdSolutionsVersion;
+    const ourImmaridelVersion = 27;// Used to prevent conflicts with outdated versions of the scripts
+    if (typeof window.immaridelVersion !== 'undefined' && window.immaridelVersion >= ourImmaridelVersion) {
+        console.log("skipping vaft as there's another script active. ourVersion:" + ourImmaridelVersion + " activeVersion:" + window.immaridelVersion);
+        window.immaridelVersion = ourImmaridelVersion;
         return;
     }
-    window.twitchAdSolutionsVersion = ourTwitchAdSolutionsVersion;
-    console.log("vaft v" + ourTwitchAdSolutionsVersion + " loaded");
+    window.immaridelVersion = ourImmaridelVersion;
+    console.log("vaft v" + ourImmaridelVersion + " loaded");
     function declareOptions(scope) {
         scope.AdSignifier = 'stitched';
         scope.ClientID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
