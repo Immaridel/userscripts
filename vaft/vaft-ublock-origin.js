@@ -9,6 +9,7 @@ twitch-videoad.js text/javascript
         window.immaridelVersion = ourImmaridelVersion;
         return;
     }
+    const DEBUG = true;// Set to true to see verbose per-request console logs
     window.immaridelVersion = ourImmaridelVersion;
     console.log("vaft v" + ourImmaridelVersion + " loaded");
     function declareOptions(scope) {
@@ -516,8 +517,34 @@ twitch-videoad.js text/javascript
             HasTriggeredPlayerReload = false;
             streamInfo.LastPlayerReload = Date.now();
         }
-        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
+        let haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
+        let isAdPlaylist = false;
         if (!haveAdTags) {
+            // Twitch no longer tags ad playlists with 'stitched'. Detect them structurally:
+            // playlists with a single variant, or whose segments have no Twitch tracking tags.
+            const probeLines = textStr.split('\n');
+            let variantCount = 0;
+            let trackingCount = 0;
+            for (let i = 0; i < probeLines.length; i++) {
+                const probeLine = probeLines[i];
+                if (probeLine.startsWith('#EXT-X-STREAM-INF')) {
+                    variantCount++;
+                }
+                if (probeLine.includes('X-TV-TWITCH-AD')) {
+                    trackingCount++;
+                }
+            }
+            isAdPlaylist = variantCount > 0 ? variantCount < BackupPlayerTypes.length : trackingCount === 0;
+            if (isAdPlaylist) {
+                haveAdTags = true;
+            }
+        }
+        if (DEBUG && (haveAdTags || streamInfo.IsShowingAd)) {
+            console.log('vaft m3u8 ' + url.substring(0, 60) + ' ad=' + haveAdTags + ' isAdPlaylist=' + isAdPlaylist + ' latched=' + streamInfo.IsShowingAd + ' midroll=' + textStr.includes('"MIDROLL"'));
+        }
+        if (haveAdTags) {
+            console.log('vaft: ' + (textStr.includes('"MIDROLL"') || textStr.includes('"midroll"') ? 'Midroll' : 'Preroll/postroll') + ' playlist detected, blocking ads');
+        } else if (!streamInfo.IsShowingAd) {
             // Warm the backup encodings cache during clean playback so the ad-time search skips token/usher round trips
             warmBackupEncodings(streamInfo, realFetch).catch(() => {});
         }

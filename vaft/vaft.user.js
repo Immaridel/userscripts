@@ -530,10 +530,35 @@
             HasTriggeredPlayerReload = false;
             streamInfo.LastPlayerReload = Date.now();
         }
-        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0 || streamInfo.IsShowingAd;
+        let haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
+        let isAdPlaylist = false;
         if (!haveAdTags) {
-            // Warm the backup encodings cache during clean playback so the ad-time search skips token/usher round trips
-            warmBackupEncodings(streamInfo, realFetch).catch(() => {});
+            // Twitch may no longer tag ad playlists with the 'stitched' signifier. Detect them
+            // structurally: an ad playlist has a single variant, or segments with no tracking tags.
+            const probeLines = textStr.replaceAll('\r', '').split('\n');
+            let variantCount = 0;
+            let trackingCount = 0;
+            for (let i = 0; i < probeLines.length; i++) {
+                const probeLine = probeLines[i];
+                if (probeLine.startsWith('#EXT-X-STREAM-INF')) {
+                    variantCount++;
+                }
+                if (probeLine.includes('X-TV-TWITCH-AD')) {
+                    trackingCount++;
+                }
+            }
+            isAdPlaylist = variantCount > 0 ? variantCount < BackupPlayerTypes.length : trackingCount === 0;
+            if (isAdPlaylist) {
+                haveAdTags = true;
+            }
+        }
+        if (haveAdTags) {
+            console.log('vaft: ' + (textStr.includes('"MIDROLL"') || textStr.includes('"midroll"') ? 'Midroll' : 'Ad') + ' playlist detected (' + url.substring(0, 80) + ')');
+        } else if (DEBUG) {
+            console.log('vaft: clean playlist (' + url.substring(0, 80) + ')');
+        }
+        if (DEBUG && isAdPlaylist) {
+            console.log('vaft: ad playlist had no AdSignifier match, structural detection kicked in');
         }
         if (haveAdTags) {
             streamInfo.IsMidroll = textStr.includes('"MIDROLL"') || textStr.includes('"midroll"');
