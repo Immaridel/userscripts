@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         vaft (Immaridel)
 // @namespace    https://github.com/Immaridel/userscripts
-// @version      37.2.7
+// @version      37.2.8
 // @description  Multiple solutions for blocking Twitch ads (vaft)
 // @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
 // @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/vaft/vaft.user.js
@@ -529,7 +529,7 @@
             HasTriggeredPlayerReload = false;
             streamInfo.LastPlayerReload = Date.now();
         }
-        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0 || streamInfo.IsShowingAd;
+        const haveAdTags = textStr.includes(AdSignifier) || SimulatedAdsDepth > 0;
         if (!haveAdTags) {
             // Warm the backup encodings cache during clean playback so the ad-time search skips token/usher round trips
             warmBackupEncodings(streamInfo, realFetch).catch(() => {});
@@ -579,7 +579,6 @@
             let fallbackM3u8 = null;
             let startIndex = 0;
             let isDoingMinimalRequests = false;
-            const allowLeakingBackup = !LeakAdsInsteadOfBlackScreen;
             if (streamInfo.LastPlayerReload > Date.now() - PlayerReloadMinimalRequestsTime) {
                 // When doing player reload there are a lot of requests which causes the backup stream to load in slow. Briefly prefer using a single version to prevent long delays
                 startIndex = PlayerReloadMinimalRequestsPlayerIndex;
@@ -608,7 +607,7 @@
                             const streamM3u8Response = await realFetch(streamM3u8Url);
                             if (streamM3u8Response.status == 200) {
                                 const m3u8Text = await streamM3u8Response.text();
-                                if (m3u8Text && allowLeakingBackup) {
+                                if (m3u8Text) {
                                     if (playerType == FallbackPlayerType) {
                                         fallbackM3u8 = m3u8Text;
                                     }
@@ -666,14 +665,18 @@
                 textStr = stripAdSegments(textStr, stripHevc, streamInfo);
             }
         } else if (streamInfo.IsShowingAd) {
-            // Ad playback just ended. Twitch only signals this with one stitched-less playlist between
-            // two ad playlists, so the latched IsShowingAd flag is what catches the switch back.
+            // Ad playback just ended. This branch is only reachable because haveAdTags does NOT latch
+            // IsShowingAd: a latch here made the branch dead and the script never left ad mode.
             if (DEBUG) {
                 console.log('Finished blocking ads');
             }
             streamInfo.IsShowingAd = false;
+            streamInfo.IsStrippingAdSegments = false;
+            streamInfo.NumStrippedAdSegments = 0;
             streamInfo.ActiveBackupPlayerType = null;
             if (streamInfo.IsUsingModifiedM3U8 || ReloadPlayerAfterAd) {
+                streamInfo.IsUsingModifiedM3U8 = false;
+                streamInfo.LastPlayerReload = Date.now();
                 postMessage({
                     key: 'ReloadPlayer'
                 });
