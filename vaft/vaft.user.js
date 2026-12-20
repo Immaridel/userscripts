@@ -14,14 +14,16 @@
 // Fork of TwitchAdSolutions (abandoned upstream). Source: https://github.com/pixeltris/TwitchAdSolutions/
 (function() {
     'use strict';
-    const                     ourImmaridelVersion = 29;// Used to prevent conflicts with outdated versions of the scripts
-    if (typeof window.immaridelVersion !== 'undefined' && window.immaridelVersion >= ourImmaridelVersion) {
-        console.log("skipping vaft as there's another script active. ourVersion:" + ourImmaridelVersion + " activeVersion:" + window.immaridelVersion);
-        window.immaridelVersion = ourImmaridelVersion;
+    const ourImmaridelVariant = 'tm29';// Used to prevent conflicts with outdated versions of the scripts
+    if (window.immaridelVariant === ourImmaridelVariant) { return; }
+    if (typeof window.immaridelVariant === 'string') {
+        console.log("skipping vaft as there's another script active. variant:" + window.immaridelVariant);
+        window.immaridelVariant = ourImmaridelVariant;
         return;
     }
-    window.immaridelVersion = ourImmaridelVersion;
-    console.log("vaft v" + ourImmaridelVersion + " loaded");
+    window.immaridelVariant = ourImmaridelVariant;
+    console.log("vaft v" + ourImmaridelVariant + " loaded");
+    const DEBUG = false;// Set to true to see verbose per-request console logs
     function declareOptions(scope) {
         scope.AdSignifier = 'stitched';
         scope.ClientID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
@@ -60,6 +62,7 @@
         scope.V2API = false;
         scope.IsAdStrippingEnabled = true;
         scope.LeakAdsInsteadOfBlackScreen = true;// Play the ads (or serve a clean backup untouched) instead of blanking segments out, which stalls players that can't play the blank stubs
+        scope.AD_CACHE_TTL = 120000;// How long (ms) a stripped ad-segment entry stays in AdSegmentCache
         scope.AdSegmentCache = new Map();
         scope.AllSegmentsAreAdSegments = false;
     }
@@ -409,8 +412,8 @@
             let line = lines[i];
             // Remove tracking urls which appear in the overlay UI
             line = line
-                .replaceAll(/(X-TV-TWITCH-AD-URL=")(?:[^"]*)(")/g, `$1${newAdUrl}$2`)
-                .replaceAll(/(X-TV-TWITCH-AD-CLICK-TRACKING-URL=")(?:[^"]*)(")/g, `$1${newAdUrl}$2`);
+                .replace(/(X-TV-TWITCH-AD-URL=")(?:[^"]*)(")/g, `$1${newAdUrl}$2`)
+                .replace(/(X-TV-TWITCH-AD-CLICK-TRACKING-URL=")(?:[^"]*)(")/g, `$1${newAdUrl}$2`);
             lines[i] = line;
             if (i < lines.length - 1 && line.startsWith('#EXTINF') && (!line.includes(',live') || stripAllSegments || AllSegmentsAreAdSegments)) {
                 const segmentUrl = lines[i + 1];
@@ -614,7 +617,9 @@
                                         break;
                                     }
                                     if (m3u8Text.includes(AdSignifier)) {
-                                        console.log('vaft: Backup ' + playerType + ' still contains ads, trying the next player type');
+                                        if (DEBUG) {
+                                            console.log('vaft: Backup ' + playerType + ' still contains ads, trying the next player type');
+                                        }
                                     }
                                     if (isFullyCachedPlayerType) {
                                         break;
@@ -644,7 +649,9 @@
                 textStr = backupM3u8;
                 if (streamInfo.ActiveBackupPlayerType != backupPlayerType) {
                     streamInfo.ActiveBackupPlayerType = backupPlayerType;
-                    console.log(`Blocking${(streamInfo.IsMidroll ? ' midroll ' : ' ')}ads (${backupPlayerType})`);
+                    if (DEBUG) {
+                        console.log(`Blocking${(streamInfo.IsMidroll ? ' midroll ' : ' ')}ads (${backupPlayerType})`);
+                    }
                 }
             }
             // TODO: Improve hevc stripping. It should always strip when there is a codec mismatch (both ways)
@@ -658,7 +665,9 @@
                 textStr = stripAdSegments(textStr, stripHevc, streamInfo);
             }
         } else if (streamInfo.IsShowingAd) {
-            console.log('Finished blocking ads');
+            if (DEBUG) {
+                console.log('Finished blocking ads');
+            }
             streamInfo.IsShowingAd = false;
             streamInfo.IsStrippingAdSegments = false;
             streamInfo.NumStrippedAdSegments = 0;
