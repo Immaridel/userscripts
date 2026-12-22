@@ -1,13 +1,16 @@
 // ==UserScript==
 // @name         Recipe Shopping List (grocery helper)
 // @namespace    https://immaridel.com/recipes
-// @version      1.1.17
+// @version      1.1.18
 // @updateURL    https://raw.githubusercontent.com/Immaridel/userscripts/main/shopping-list/shopping-list.user.js
 // @downloadURL  https://raw.githubusercontent.com/Immaridel/userscripts/main/shopping-list/shopping-list.user.js
 // @description  Captures the shopping list from the Cameron family recipe site and shows it in a collapsible right-edge sidebar on Walmart and every Kroger-group banner (Kroger, Harris Teeter, Fred Meyer, Ralphs, …). Click an item to search for it in this tab (ctrl/cmd-click opens a new tab); the cart check strikes out what is already in the cart and flags short quantities.
 // @match        https://immaridel.com/*
 // @match        https://*.immaridel.com/*
+// @match        https://camcook.me/*
+// @match        https://*.camcook.me/*
 // @match        http://immaridel-s3-web.s3-website.us-east-2.amazonaws.com/*
+// @match        http://recipes-site-854923500588-us-east-1-an.s3-website.us-east-1.amazonaws.com/*
 // @match        http://localhost/*
 // @match        http://127.0.0.1/*
 // @match        https://www.walmart.com/*
@@ -66,9 +69,11 @@
   // The Shopping List page watches this (localStorage) to decide whether this
   // script is installed and current; a plain page cannot detect Tampermonkey.
   const BEACON_KEY = "recipes-sl-beacon.v1";
-  const VERSION = (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.1.17";
+  const VERSION = (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.1.18";
   const isRecipeSite = /(^|\.)immaridel\.com$/.test(location.hostname)
+    || /(^|\.)camcook\.me$/.test(location.hostname)
     || /^immaridel-s3-web\.s3-website\.us-east-2\.amazonaws\.com$/.test(location.hostname)
+    || /^recipes-site-854923500588-us-east-1-an\.s3-website\.us-east-1\.amazonaws\.com$/.test(location.hostname)
     || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 
   /* ---------------------------------------------------------- storage */
